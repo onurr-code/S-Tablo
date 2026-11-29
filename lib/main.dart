@@ -395,10 +395,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   static const double _footerHeight = 40;
   static const int _maxUndoSteps = 30;
 
-  // '+' ve 's' sembollerinin toplama eklenecek sayısal değerleri
-  static const double _plusSymbolValue = 0;
-  static const double _sSymbolValue = 0;
-
   final ExcelStorageService _storageService = ExcelStorageService();
 
   final ScrollController _verticalController = ScrollController();
@@ -411,8 +407,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   List<List<TextEditingController>> _controllers = [];
   final List<ExcelSheetData> _undoStack = [];
   int? _selectedColIndex;
-  int? _focusedRow;
-  int? _focusedCol;
   bool _isLoading = true;
 
   static const List<String> _months = [
@@ -546,8 +540,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
         _undoStack.clear();
         _rebuildControllers(loaded);
         _selectedColIndex = null;
-        _focusedRow = null;
-        _focusedCol = null;
         _isLoading = false;
       });
     } catch (_) {
@@ -561,8 +553,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
         _undoStack.clear();
         _rebuildControllers(fallback);
         _selectedColIndex = null;
-        _focusedRow = null;
-        _focusedCol = null;
         _isLoading = false;
       });
     }
@@ -573,46 +563,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   }
 
   String _currentMonthName(int month) => _months[month - 1];
-
-  double _evaluateCellValue(String raw) {
-    final String cleaned = raw.trim().toLowerCase();
-    if (cleaned.isEmpty) return 0;
-
-    double sum = 0;
-    final RegExp numberPattern = RegExp(r'-?\d+(?:[.,]\d+)?');
-    for (final Match match in numberPattern.allMatches(cleaned)) {
-      final String numStr = match.group(0)!.replaceAll(',', '.');
-      sum += double.tryParse(numStr) ?? 0;
-    }
-
-    if (cleaned.contains('+')) {
-      sum += _plusSymbolValue;
-    }
-
-    final RegExp sTokenPattern = RegExp(r'(^|[^a-zA-Z0-9_])s([^a-zA-Z0-9_]|$)');
-    if (sTokenPattern.hasMatch(cleaned)) {
-      sum += _sSymbolValue;
-    }
-
-    return sum;
-  }
-
-  double _computeRowTotal(int rowIndex) {
-    if (rowIndex < 0 || rowIndex >= _sheet.rows.length) return 0;
-    double rowSum = 0;
-    for (final String cell in _sheet.rows[rowIndex]) {
-      rowSum += _evaluateCellValue(cell);
-    }
-    return rowSum;
-  }
-
-  double _computeGrandTotal() {
-    double grandSum = 0;
-    for (int r = 0; r < _sheet.rows.length; r++) {
-      grandSum += _computeRowTotal(r);
-    }
-    return grandSum;
-  }
 
   String _formatTotal(double value) {
     if (value == 0) return '';
@@ -644,37 +594,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
       _sheet = updated;
     });
     await _persistSheet(updated);
-  }
-
-  Future<void> _appendPlusSpaceSToFocusedCell() async {
-    final int? r = _focusedRow;
-    final int? c = _focusedCol;
-    if (r == null || c == null) return;
-    if (r < 0 ||
-        r >= _controllers.length ||
-        c < 0 ||
-        c >= _controllers[r].length) {
-      return;
-    }
-
-    final TextEditingController controller = _controllers[r][c];
-    final String trimmed = controller.text.trimRight();
-    if (trimmed.endsWith('+ s')) return;
-
-    final String updatedText;
-    if (trimmed.isEmpty) {
-      updatedText = '+ s';
-    } else if (trimmed.endsWith('+')) {
-      updatedText = '$trimmed s';
-    } else {
-      updatedText = '$trimmed + s';
-    }
-
-    controller.value = TextEditingValue(
-      text: updatedText,
-      selection: TextSelection.collapsed(offset: updatedText.length),
-    );
-    await _onCellChanged(r, c, updatedText);
   }
 
   Future<void> _addColumn() async {
@@ -773,8 +692,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
     setState(() {
       _sheet = updated;
       _selectedColIndex = null;
-      _focusedRow = null;
-      _focusedCol = null;
     });
     await _persistSheet(updated);
   }
@@ -879,14 +796,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                   ),
                   border: InputBorder.none,
                 ),
-                onTap: () {
-                  if (_focusedRow != r || _focusedCol != c) {
-                    setState(() {
-                      _focusedRow = r;
-                      _focusedCol = c;
-                    });
-                  }
-                },
                 onChanged: (value) => _onCellChanged(r, c, value),
               ),
             ),
@@ -908,10 +817,9 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
 
     final bool canRemoveColumn =
         _selectedColIndex != null && _sheet.columns.length > 1;
-    final bool canAppendPlusS = _focusedRow != null && _focusedCol != null;
     final int rowCount = _sheet.rows.length;
     final int colCount = _sheet.columns.length;
-    final double totalSum = _computeGrandTotal();
+    final double totalSum = _sheet.grandTotal();
 
     final DateTime today = DateTime.now();
     final bool isCurrentYearAndMonth =
@@ -1161,7 +1069,7 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                                       ),
                                       alignment: Alignment.centerRight,
                                       child: Text(
-                                        _formatTotal(_computeRowTotal(r)),
+                                        _formatTotal(_sheet.rowTotal(r)),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -1327,24 +1235,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                   ),
                   icon: const Icon(Icons.undo, size: 15),
                   label: const Text('Geri Al', style: TextStyle(fontSize: 12)),
-                ),
-              ),
-              const SizedBox(width: 6),
-              OutlinedButton(
-                onPressed: canAppendPlusS
-                    ? _appendPlusSpaceSToFocusedCell
-                    : null,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(44, 34),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  '+ s',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
