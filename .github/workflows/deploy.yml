@@ -29,7 +29,7 @@ jobs:
         run: flutter build web --release --base-href "/S-Tablo/"
 
       - name: Upload Artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: build/web
 
