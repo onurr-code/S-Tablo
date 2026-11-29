@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +11,15 @@ void main() {
   runApp(const ExcelNotApp());
 }
 
+class TableScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+  };
+}
+
 class ExcelNotApp extends StatelessWidget {
   const ExcelNotApp({super.key});
 
@@ -18,6 +29,7 @@ class ExcelNotApp extends StatelessWidget {
     return MaterialApp(
       title: 'S-Tablo',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: TableScrollBehavior(),
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
@@ -390,6 +402,7 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   final List<ScrollController> _rowHorizontalControllers = [];
 
   bool _isSyncingHorizontal = false;
+  bool _isPointerDraggingTable = false;
 
   late ExcelSheetData _sheet;
   List<List<TextEditingController>> _controllers = [];
@@ -485,6 +498,18 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
     }
 
     _isSyncingHorizontal = false;
+  }
+
+  void _scrollTableHorizontallyBy(double deltaX) {
+    if (!_horizontalHeaderController.hasClients) return;
+    final double maxH = _horizontalHeaderController.position.maxScrollExtent;
+    if (maxH <= 0) return;
+
+    final double nextOffset = (_horizontalHeaderController.offset - deltaX)
+        .clamp(0.0, maxH);
+    if ((_horizontalHeaderController.offset - nextOffset).abs() > 0.2) {
+      _horizontalHeaderController.jumpTo(nextOffset);
+    }
   }
 
   void _pushUndoSnapshot(ExcelSheetData previousState) {
@@ -952,74 +977,100 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                                       ),
                                     ),
                                     Expanded(
-                                      child: ClipRect(
-                                        clipBehavior: Clip.hardEdge,
-                                        child: SingleChildScrollView(
-                                          controller:
-                                              _rowHorizontalControllers[r],
-                                          scrollDirection: Axis.horizontal,
-                                          child: SizedBox(
-                                            width: gridContentWidth,
-                                            height: _rowHeight,
-                                            child: Row(
-                                              children: [
-                                                for (
-                                                  int c = 0;
-                                                  c < colCount;
-                                                  c++
-                                                )
-                                                  Container(
-                                                    width: effectiveColWidth,
-                                                    height: _rowHeight,
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          _selectedColIndex == c
-                                                          ? selectedCellBg
-                                                          : rowTint,
-                                                      border: Border(
-                                                        right: BorderSide(
-                                                          color: borderColor,
-                                                          width: 0.8,
-                                                        ),
-                                                        bottom: BorderSide(
-                                                          color: borderColor,
-                                                          width: 0.8,
+                                      child: Listener(
+                                        onPointerDown: (_) {
+                                          _isPointerDraggingTable = false;
+                                        },
+                                        onPointerMove: (event) {
+                                          if (event.delta.dx.abs() > 2 &&
+                                              event.delta.dx.abs() >
+                                                  event.delta.dy.abs()) {
+                                            if (!_isPointerDraggingTable) {
+                                              _isPointerDraggingTable = true;
+                                              FocusManager.instance.primaryFocus
+                                                  ?.unfocus();
+                                            }
+                                            _scrollTableHorizontallyBy(
+                                              event.delta.dx,
+                                            );
+                                          }
+                                        },
+                                        onPointerUp: (_) {
+                                          _isPointerDraggingTable = false;
+                                        },
+                                        child: ClipRect(
+                                          clipBehavior: Clip.hardEdge,
+                                          child: SingleChildScrollView(
+                                            controller:
+                                                _rowHorizontalControllers[r],
+                                            scrollDirection: Axis.horizontal,
+                                            child: SizedBox(
+                                              width: gridContentWidth,
+                                              height: _rowHeight,
+                                              child: Row(
+                                                children: [
+                                                  for (
+                                                    int c = 0;
+                                                    c < colCount;
+                                                    c++
+                                                  )
+                                                    Container(
+                                                      width: effectiveColWidth,
+                                                      height: _rowHeight,
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            _selectedColIndex ==
+                                                                c
+                                                            ? selectedCellBg
+                                                            : rowTint,
+                                                        border: Border(
+                                                          right: BorderSide(
+                                                            color: borderColor,
+                                                            width: 0.8,
+                                                          ),
+                                                          bottom: BorderSide(
+                                                            color: borderColor,
+                                                            width: 0.8,
+                                                          ),
                                                         ),
                                                       ),
-                                                    ),
-                                                    alignment: Alignment.center,
-                                                    child: TextField(
-                                                      controller:
-                                                          _controllers[r][c],
-                                                      maxLines: 1,
-                                                      scrollPhysics:
-                                                          const NeverScrollableScrollPhysics(),
-                                                      style: const TextStyle(
-                                                        fontSize: 13,
+                                                      alignment:
+                                                          Alignment.center,
+                                                      child: TextField(
+                                                        controller:
+                                                            _controllers[r][c],
+                                                        maxLines: 1,
+                                                        scrollPhysics:
+                                                            const NeverScrollableScrollPhysics(),
+                                                        style: const TextStyle(
+                                                          fontSize: 13,
+                                                        ),
+                                                        textAlignVertical:
+                                                            TextAlignVertical
+                                                                .center,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                              isDense: true,
+                                                              contentPadding:
+                                                                  EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        6,
+                                                                    vertical: 6,
+                                                                  ),
+                                                              border:
+                                                                  InputBorder
+                                                                      .none,
+                                                            ),
+                                                        onChanged: (value) =>
+                                                            _onCellChanged(
+                                                              r,
+                                                              c,
+                                                              value,
+                                                            ),
                                                       ),
-                                                      textAlignVertical:
-                                                          TextAlignVertical
-                                                              .center,
-                                                      decoration:
-                                                          const InputDecoration(
-                                                            isDense: true,
-                                                            contentPadding:
-                                                                EdgeInsets.symmetric(
-                                                                  horizontal: 6,
-                                                                  vertical: 6,
-                                                                ),
-                                                            border: InputBorder
-                                                                .none,
-                                                          ),
-                                                      onChanged: (value) =>
-                                                          _onCellChanged(
-                                                            r,
-                                                            c,
-                                                            value,
-                                                          ),
                                                     ),
-                                                  ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
