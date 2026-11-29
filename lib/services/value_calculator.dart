@@ -25,14 +25,14 @@ class ValueCalculator {
     final String trimmed = rawInput.trim();
     if (trimmed.isEmpty) return 0;
 
-    // Boşlukla ayrılmış ifadeleri ve bitişik '+' / 's' eklerini parçalara ayırır
+    // '+' varsa diğer değerleri ezerek doğrudan '+' karşılığını döndürür
+    if (trimmed.contains('+')) {
+      return 6669;
+    }
+
     final String normalized = trimmed
         .replaceAllMapped(RegExp(r'\s+'), (_) => ' ')
-        .replaceAll('+', ' + ')
-        .replaceAllMapped(
-          RegExp(r'(?<=[0-9+])s\b', caseSensitive: false),
-          (_) => ' s',
-        );
+        .replaceAllMapped(RegExp(r'\bs\b', caseSensitive: false), (_) => ' s');
 
     double total = 0;
     for (final String part in normalized.split(' ')) {
