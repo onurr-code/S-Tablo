@@ -400,9 +400,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   final ScrollController _verticalController = ScrollController();
   final ScrollController _horizontalController = ScrollController();
 
-  double _horizontalOffset = 0.0;
-  bool _isPointerDraggingTable = false;
-
   late ExcelSheetData _sheet;
   List<List<TextEditingController>> _controllers = [];
   final List<ExcelSheetData> _undoStack = [];
@@ -429,18 +426,7 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
     super.initState();
     _sheet = ExcelSheetData.forMonth(widget.year, widget.month);
     _rebuildControllers(_sheet);
-    _horizontalController.addListener(_onHorizontalScroll);
     _loadData();
-  }
-
-  void _onHorizontalScroll() {
-    if (!_horizontalController.hasClients) return;
-    final double current = _horizontalController.offset;
-    if ((current - _horizontalOffset).abs() > 0.5) {
-      setState(() {
-        _horizontalOffset = current;
-      });
-    }
   }
 
   void _disposeControllers() {
@@ -461,20 +447,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
             TextEditingController(text: data.rows[r][c]),
         ],
     ];
-  }
-
-  void _scrollTableHorizontallyBy(double deltaX) {
-    if (!_horizontalController.hasClients) return;
-    final double maxH = _horizontalController.position.maxScrollExtent;
-    if (maxH <= 0) return;
-
-    final double nextOffset = (_horizontalController.offset - deltaX).clamp(
-      0.0,
-      maxH,
-    );
-    if ((_horizontalController.offset - nextOffset).abs() > 0.2) {
-      _horizontalController.jumpTo(nextOffset);
-    }
   }
 
   void _pushUndoSnapshot(ExcelSheetData previousState) {
@@ -523,9 +495,7 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   void dispose() {
     _disposeControllers();
     _verticalController.dispose();
-    _horizontalController
-      ..removeListener(_onHorizontalScroll)
-      ..dispose();
+    _horizontalController.dispose();
     super.dispose();
   }
 
@@ -720,7 +690,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   }
 
   Widget _buildHeaderStrip(
-    double gridContentWidth,
     double effectiveColWidth,
     int colCount,
     Color headerBg,
@@ -728,91 +697,84 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
     Color borderColor,
     ColorScheme colorScheme,
   ) {
-    return SizedBox(
-      width: gridContentWidth,
-      height: _headerHeight,
-      child: Row(
-        children: [
-          for (int c = 0; c < colCount; c++)
-            InkWell(
-              onTap: () => _toggleSelectColumn(c),
-              child: Container(
-                width: effectiveColWidth,
-                height: _headerHeight,
-                decoration: BoxDecoration(
-                  color: _selectedColIndex == c ? selectedHeaderBg : headerBg,
-                  border: Border(
-                    top: BorderSide(color: borderColor, width: 0.8),
-                    right: BorderSide(color: borderColor, width: 0.8),
-                    bottom: BorderSide(color: borderColor, width: 0.8),
-                  ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (int c = 0; c < colCount; c++)
+          InkWell(
+            onTap: () => _toggleSelectColumn(c),
+            child: Container(
+              width: effectiveColWidth,
+              height: _headerHeight,
+              decoration: BoxDecoration(
+                color: _selectedColIndex == c ? selectedHeaderBg : headerBg,
+                border: Border(
+                  top: BorderSide(color: borderColor, width: 0.8),
+                  right: BorderSide(color: borderColor, width: 0.8),
+                  bottom: BorderSide(color: borderColor, width: 0.8),
                 ),
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  _sheet.columns[c],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: _selectedColIndex == c
-                        ? colorScheme.onPrimaryContainer
-                        : null,
-                  ),
+              ),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                _sheet.columns[c],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: _selectedColIndex == c
+                      ? colorScheme.onPrimaryContainer
+                      : null,
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 
   Widget _buildDataRowStrip(
     int r,
-    double gridContentWidth,
     double effectiveColWidth,
     int colCount,
     Color? rowTint,
     Color selectedCellBg,
     Color borderColor,
   ) {
-    return SizedBox(
-      width: gridContentWidth,
-      height: _rowHeight,
-      child: Row(
-        children: [
-          for (int c = 0; c < colCount; c++)
-            Container(
-              width: effectiveColWidth,
-              height: _rowHeight,
-              decoration: BoxDecoration(
-                color: _selectedColIndex == c ? selectedCellBg : rowTint,
-                border: Border(
-                  right: BorderSide(color: borderColor, width: 0.8),
-                  bottom: BorderSide(color: borderColor, width: 0.8),
-                ),
-              ),
-              alignment: Alignment.center,
-              child: TextField(
-                controller: _controllers[r][c],
-                maxLines: 1,
-                scrollPhysics: const NeverScrollableScrollPhysics(),
-                style: const TextStyle(fontSize: 13),
-                textAlignVertical: TextAlignVertical.center,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 6,
-                  ),
-                  border: InputBorder.none,
-                ),
-                onChanged: (value) => _onCellChanged(r, c, value),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (int c = 0; c < colCount; c++)
+          Container(
+            width: effectiveColWidth,
+            height: _rowHeight,
+            decoration: BoxDecoration(
+              color: _selectedColIndex == c ? selectedCellBg : rowTint,
+              border: Border(
+                right: BorderSide(color: borderColor, width: 0.8),
+                bottom: BorderSide(color: borderColor, width: 0.8),
               ),
             ),
-        ],
-      ),
+            alignment: Alignment.center,
+            child: TextField(
+              controller: _controllers[r][c],
+              maxLines: 1,
+              scrollPhysics: const NeverScrollableScrollPhysics(),
+              style: const TextStyle(fontSize: 13),
+              textAlignVertical: TextAlignVertical.center,
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 6,
+                ),
+                border: InputBorder.none,
+              ),
+              onChanged: (value) => _onCellChanged(r, c, value),
+            ),
+          ),
+      ],
     );
   }
 
@@ -868,7 +830,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                           double.infinity,
                         )
                       : _dataColWidth;
-                  final double gridContentWidth = colCount * effectiveColWidth;
 
                   return Column(
                     children: [
@@ -898,20 +859,16 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                             ),
                           ),
                           Expanded(
-                            child: ClipRect(
-                              clipBehavior: Clip.hardEdge,
-                              child: SingleChildScrollView(
-                                controller: _horizontalController,
-                                scrollDirection: Axis.horizontal,
-                                child: _buildHeaderStrip(
-                                  gridContentWidth,
-                                  effectiveColWidth,
-                                  colCount,
-                                  headerBg,
-                                  selectedHeaderBg,
-                                  borderColor,
-                                  colorScheme,
-                                ),
+                            child: SingleChildScrollView(
+                              controller: _horizontalController,
+                              scrollDirection: Axis.horizontal,
+                              child: _buildHeaderStrip(
+                                effectiveColWidth,
+                                colCount,
+                                headerBg,
+                                selectedHeaderBg,
+                                borderColor,
+                                colorScheme,
                               ),
                             ),
                           ),
@@ -947,7 +904,7 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                         ],
                       ),
 
-                      // Sabit yükseklikli ve tek yatay kaydırma eksenine bağlı satır listesi
+                      // Sabit yükseklikli satır listesi
                       Expanded(
                         child: Scrollbar(
                           controller: _verticalController,
@@ -1009,48 +966,16 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                                       ),
                                     ),
                                     Expanded(
-                                      child: Listener(
-                                        onPointerDown: (_) {
-                                          _isPointerDraggingTable = false;
-                                        },
-                                        onPointerMove: (event) {
-                                          if (event.delta.dx.abs() > 2 &&
-                                              event.delta.dx.abs() >
-                                                  event.delta.dy.abs()) {
-                                            if (!_isPointerDraggingTable) {
-                                              _isPointerDraggingTable = true;
-                                              FocusManager.instance.primaryFocus
-                                                  ?.unfocus();
-                                            }
-                                            _scrollTableHorizontallyBy(
-                                              event.delta.dx,
-                                            );
-                                          }
-                                        },
-                                        onPointerUp: (_) {
-                                          _isPointerDraggingTable = false;
-                                        },
-                                        child: ClipRect(
-                                          clipBehavior: Clip.hardEdge,
-                                          child: Transform.translate(
-                                            offset: Offset(
-                                              -_horizontalOffset,
-                                              0,
-                                            ),
-                                            child: SizedBox(
-                                              width: gridContentWidth,
-                                              height: _rowHeight,
-                                              child: _buildDataRowStrip(
-                                                r,
-                                                gridContentWidth,
-                                                effectiveColWidth,
-                                                colCount,
-                                                rowTint,
-                                                selectedCellBg,
-                                                borderColor,
-                                              ),
-                                            ),
-                                          ),
+                                      child: SingleChildScrollView(
+                                        controller: _horizontalController,
+                                        scrollDirection: Axis.horizontal,
+                                        child: _buildDataRowStrip(
+                                          r,
+                                          effectiveColWidth,
+                                          colCount,
+                                          rowTint,
+                                          selectedCellBg,
+                                          borderColor,
                                         ),
                                       ),
                                     ),
