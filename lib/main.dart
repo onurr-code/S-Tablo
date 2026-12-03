@@ -615,6 +615,18 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
       }
     });
     await _persistSheet(updated);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_horizontalController.hasClients) return;
+      final double maxH = _horizontalController.position.maxScrollExtent;
+      if (maxH > 0) {
+        _horizontalController.animateTo(
+          maxH,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   bool _columnHasData(int colIndex) {
@@ -1025,12 +1037,9 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                                               -_horizontalOffset,
                                               0,
                                             ),
-                                            child: OverflowBox(
-                                              alignment: Alignment.centerLeft,
-                                              minWidth: gridContentWidth,
-                                              maxWidth: gridContentWidth,
-                                              minHeight: _rowHeight,
-                                              maxHeight: _rowHeight,
+                                            child: SizedBox(
+                                              width: gridContentWidth,
+                                              height: _rowHeight,
                                               child: _buildDataRowStrip(
                                                 r,
                                                 gridContentWidth,
