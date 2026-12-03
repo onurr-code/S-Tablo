@@ -398,10 +398,9 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   final ExcelStorageService _storageService = ExcelStorageService();
 
   final ScrollController _verticalController = ScrollController();
-  final ScrollController _horizontalController = ScrollController();
-
-  double _horizontalOffset = 0.0;
-  bool _isPointerDraggingTable = false;
+  final ScrollController _headerHorizontalController = ScrollController();
+  final ScrollController _bodyHorizontalController = ScrollController();
+  bool _isSyncingHorizontal = false;
 
   late ExcelSheetData _sheet;
   List<List<TextEditingController>> _controllers = [];
@@ -431,17 +430,42 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
     super.initState();
     _sheet = ExcelSheetData.forMonth(widget.year, widget.month);
     _rebuildControllers(_sheet);
-    _horizontalController.addListener(_onHorizontalScroll);
+    _headerHorizontalController.addListener(_syncFromHeaderToBody);
+    _bodyHorizontalController.addListener(_syncFromBodyToHeader);
     _loadData();
   }
 
-  void _onHorizontalScroll() {
-    if (!_horizontalController.hasClients) return;
-    final double current = _horizontalController.offset;
-    if ((current - _horizontalOffset).abs() > 0.5) {
-      setState(() {
-        _horizontalOffset = current;
-      });
+  void _syncFromHeaderToBody() {
+    if (_isSyncingHorizontal) return;
+    if (!_headerHorizontalController.hasClients ||
+        !_bodyHorizontalController.hasClients) {
+      return;
+    }
+    final double target = _headerHorizontalController.offset.clamp(
+      0.0,
+      _bodyHorizontalController.position.maxScrollExtent,
+    );
+    if ((_bodyHorizontalController.offset - target).abs() > 0.5) {
+      _isSyncingHorizontal = true;
+      _bodyHorizontalController.jumpTo(target);
+      _isSyncingHorizontal = false;
+    }
+  }
+
+  void _syncFromBodyToHeader() {
+    if (_isSyncingHorizontal) return;
+    if (!_bodyHorizontalController.hasClients ||
+        !_headerHorizontalController.hasClients) {
+      return;
+    }
+    final double target = _bodyHorizontalController.offset.clamp(
+      0.0,
+      _headerHorizontalController.position.maxScrollExtent,
+    );
+    if ((_headerHorizontalController.offset - target).abs() > 0.5) {
+      _isSyncingHorizontal = true;
+      _headerHorizontalController.jumpTo(target);
+      _isSyncingHorizontal = false;
     }
   }
 
@@ -463,20 +487,6 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
             TextEditingController(text: data.rows[r][c]),
         ],
     ];
-  }
-
-  void _scrollTableHorizontallyBy(double deltaX) {
-    if (!_horizontalController.hasClients) return;
-    final double maxH = _horizontalController.position.maxScrollExtent;
-    if (maxH <= 0) return;
-
-    final double nextOffset = (_horizontalController.offset - deltaX).clamp(
-      0.0,
-      maxH,
-    );
-    if ((_horizontalController.offset - nextOffset).abs() > 0.2) {
-      _horizontalController.jumpTo(nextOffset);
-    }
   }
 
   void _pushUndoSnapshot(ExcelSheetData previousState) {
@@ -525,8 +535,11 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
   void dispose() {
     _disposeControllers();
     _verticalController.dispose();
-    _horizontalController
-      ..removeListener(_onHorizontalScroll)
+    _headerHorizontalController
+      ..removeListener(_syncFromHeaderToBody)
+      ..dispose();
+    _bodyHorizontalController
+      ..removeListener(_syncFromBodyToHeader)
       ..dispose();
     super.dispose();
   }
@@ -652,6 +665,18 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
       }
     });
     await _persistSheet(updated);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_bodyHorizontalController.hasClients) return;
+      final double maxH = _bodyHorizontalController.position.maxScrollExtent;
+      if (maxH > 0) {
+        _bodyHorizontalController.animateTo(
+          maxH,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   bool _columnHasData(int colIndex) {
@@ -934,20 +959,18 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                             ),
                           ),
                           Expanded(
-                            child: ClipRect(
-                              clipBehavior: Clip.hardEdge,
-                              child: SingleChildScrollView(
-                                controller: _horizontalController,
-                                scrollDirection: Axis.horizontal,
-                                child: _buildHeaderStrip(
-                                  gridContentWidth,
-                                  effectiveColWidth,
-                                  colCount,
-                                  headerBg,
-                                  selectedHeaderBg,
-                                  borderColor,
-                                  colorScheme,
-                                ),
+                            child: SingleChildScrollView(
+                              controller: _headerHorizontalController,
+                              scrollDirection: Axis.horizontal,
+                              physics: const ClampingScrollPhysics(),
+                              child: _buildHeaderStrip(
+                                gridContentWidth,
+                                effectiveColWidth,
+                                colCount,
+                                headerBg,
+                                selectedHeaderBg,
+                                borderColor,
+                                colorScheme,
                               ),
                             ),
                           ),
@@ -983,153 +1006,169 @@ class _ExcelHomeScreenState extends State<ExcelHomeScreen> {
                         ],
                       ),
 
-                      // Sabit yükseklikli ve tek yatay kaydırma eksenine bağlı satır listesi
+                      // Dikey kaydırılan gövde; ortadaki sütunlar tek gerçek yatay kaydırıcı içinde
                       Expanded(
                         child: Scrollbar(
                           controller: _verticalController,
                           thumbVisibility: true,
-                          child: ListView.builder(
+                          child: SingleChildScrollView(
                             controller: _verticalController,
-                            itemExtent: _rowHeight,
-                            itemCount: rowCount,
-                            itemBuilder: (context, r) {
-                              final bool isTodayRow =
-                                  isCurrentYearAndMonth && (r + 1 == today.day);
-                              final Color? rowTint = isTodayRow
-                                  ? colorScheme.primaryContainer.withValues(
-                                      alpha: 0.25,
-                                    )
-                                  : null;
-                              final Color dayCellBg = isTodayRow
-                                  ? colorScheme.primaryContainer.withValues(
-                                      alpha: 0.65,
-                                    )
-                                  : headerBg.withValues(alpha: 0.45);
-
-                              return SizedBox(
-                                height: _rowHeight,
-                                child: Row(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Column(
                                   children: [
-                                    Container(
-                                      width: _dayColWidth,
-                                      height: _rowHeight,
-                                      decoration: BoxDecoration(
-                                        color: dayCellBg,
-                                        border: Border(
-                                          left: BorderSide(
-                                            color: borderColor,
-                                            width: 0.8,
-                                          ),
-                                          right: BorderSide(
-                                            color: borderColor,
-                                            width: 0.8,
-                                          ),
-                                          bottom: BorderSide(
-                                            color: borderColor,
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        '${r + 1}',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: isTodayRow
-                                              ? FontWeight.bold
-                                              : FontWeight.w600,
-                                          color: isTodayRow
-                                              ? colorScheme.onPrimaryContainer
-                                              : null,
-                                        ),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Listener(
-                                        onPointerDown: (_) {
-                                          _isPointerDraggingTable = false;
-                                        },
-                                        onPointerMove: (event) {
-                                          if (event.delta.dx.abs() > 2 &&
-                                              event.delta.dx.abs() >
-                                                  event.delta.dy.abs()) {
-                                            if (!_isPointerDraggingTable) {
-                                              _isPointerDraggingTable = true;
-                                              FocusManager.instance.primaryFocus
-                                                  ?.unfocus();
-                                            }
-                                            _scrollTableHorizontallyBy(
-                                              event.delta.dx,
-                                            );
-                                          }
-                                        },
-                                        onPointerUp: (_) {
-                                          _isPointerDraggingTable = false;
-                                        },
-                                        child: ClipRect(
-                                          clipBehavior: Clip.hardEdge,
-                                          child: Transform.translate(
-                                            offset: Offset(
-                                              -_horizontalOffset,
-                                              0,
-                                            ),
-                                            child: OverflowBox(
-                                              alignment: Alignment.centerLeft,
-                                              minWidth: gridContentWidth,
-                                              maxWidth: gridContentWidth,
-                                              minHeight: _rowHeight,
-                                              maxHeight: _rowHeight,
-                                              child: _buildDataRowStrip(
-                                                r,
-                                                gridContentWidth,
-                                                effectiveColWidth,
-                                                colCount,
-                                                rowTint,
-                                                selectedCellBg,
-                                                borderColor,
+                                    for (int r = 0; r < rowCount; r++)
+                                      Builder(
+                                        builder: (context) {
+                                          final bool isTodayRow =
+                                              isCurrentYearAndMonth &&
+                                              (r + 1 == today.day);
+                                          final Color dayCellBg = isTodayRow
+                                              ? colorScheme.primaryContainer
+                                                    .withValues(alpha: 0.65)
+                                              : headerBg.withValues(
+                                                  alpha: 0.45,
+                                                );
+                                          return Container(
+                                            width: _dayColWidth,
+                                            height: _rowHeight,
+                                            decoration: BoxDecoration(
+                                              color: dayCellBg,
+                                              border: Border(
+                                                left: BorderSide(
+                                                  color: borderColor,
+                                                  width: 0.8,
+                                                ),
+                                                right: BorderSide(
+                                                  color: borderColor,
+                                                  width: 0.8,
+                                                ),
+                                                bottom: BorderSide(
+                                                  color: borderColor,
+                                                  width: 0.8,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                        ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              '${r + 1}',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: isTodayRow
+                                                    ? FontWeight.bold
+                                                    : FontWeight.w600,
+                                                color: isTodayRow
+                                                    ? colorScheme
+                                                          .onPrimaryContainer
+                                                    : null,
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       ),
-                                    ),
-                                    Container(
-                                      width: _totalColWidth,
-                                      height: _rowHeight,
-                                      decoration: BoxDecoration(
-                                        color: isTodayRow
-                                            ? colorScheme.primaryContainer
-                                                  .withValues(alpha: 0.35)
-                                            : headerBg.withValues(alpha: 0.35),
-                                        border: Border(
-                                          right: BorderSide(
-                                            color: borderColor,
-                                            width: 0.8,
-                                          ),
-                                          bottom: BorderSide(
-                                            color: borderColor,
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        _formatTotal(_sheet.rowTotal(r)),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
                                   ],
                                 ),
-                              );
-                            },
+                                Expanded(
+                                  child:
+                                      NotificationListener<
+                                        ScrollStartNotification
+                                      >(
+                                        onNotification: (notification) {
+                                          if (notification.dragDetails !=
+                                              null) {
+                                            FocusManager.instance.primaryFocus
+                                                ?.unfocus();
+                                          }
+                                          return false;
+                                        },
+                                        child: SingleChildScrollView(
+                                          controller: _bodyHorizontalController,
+                                          scrollDirection: Axis.horizontal,
+                                          physics:
+                                              const ClampingScrollPhysics(),
+                                          child: SizedBox(
+                                            width: gridContentWidth,
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                for (
+                                                  int r = 0;
+                                                  r < rowCount;
+                                                  r++
+                                                )
+                                                  _buildDataRowStrip(
+                                                    r,
+                                                    gridContentWidth,
+                                                    effectiveColWidth,
+                                                    colCount,
+                                                    isCurrentYearAndMonth &&
+                                                            (r + 1 == today.day)
+                                                        ? colorScheme
+                                                              .primaryContainer
+                                                              .withValues(
+                                                                alpha: 0.25,
+                                                              )
+                                                        : null,
+                                                    selectedCellBg,
+                                                    borderColor,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                                Column(
+                                  children: [
+                                    for (int r = 0; r < rowCount; r++)
+                                      Builder(
+                                        builder: (context) {
+                                          final bool isTodayRow =
+                                              isCurrentYearAndMonth &&
+                                              (r + 1 == today.day);
+                                          return Container(
+                                            width: _totalColWidth,
+                                            height: _rowHeight,
+                                            decoration: BoxDecoration(
+                                              color: isTodayRow
+                                                  ? colorScheme.primaryContainer
+                                                        .withValues(alpha: 0.35)
+                                                  : headerBg.withValues(
+                                                      alpha: 0.35,
+                                                    ),
+                                              border: Border(
+                                                right: BorderSide(
+                                                  color: borderColor,
+                                                  width: 0.8,
+                                                ),
+                                                bottom: BorderSide(
+                                                  color: borderColor,
+                                                  width: 0.8,
+                                                ),
+                                              ),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                            ),
+                                            alignment: Alignment.centerRight,
+                                            child: Text(
+                                              _formatTotal(_sheet.rowTotal(r)),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
